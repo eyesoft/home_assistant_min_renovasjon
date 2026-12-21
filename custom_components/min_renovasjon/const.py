@@ -8,6 +8,13 @@ CONF_HOUSE_NO = "house_no"
 CONF_COUNTY_ID = "county_id"
 CONF_DATE_FORMAT = "date_format"
 DEFAULT_DATE_FORMAT = "%d/%m/%Y"
+
+
+def address_unique_id(county_id: str, street_code: str, house_no: str) -> str:
+    """Unique ID of a config entry: one entry per address."""
+    return f"{county_id}_{street_code}_{house_no}"
+
+
 CONST_KOMMUNE_NUMMER = "Kommunenr"
 CONST_APP_KEY = "RenovasjonAppKey"
 CONST_APP_KEY_VALUE = "AE13DEEC-804F-4615-A74E-B4FAC11F0A30"

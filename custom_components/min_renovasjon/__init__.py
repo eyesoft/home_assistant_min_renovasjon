@@ -5,7 +5,13 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN
+from .const import (
+    DOMAIN,
+    CONF_COUNTY_ID,
+    CONF_HOUSE_NO,
+    CONF_STREET_CODE,
+    address_unique_id,
+)
 from .coordinator import MinRenovasjonCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +62,19 @@ async def async_migrate_entry(hass: HomeAssistant, entry: MinRenovasjonConfigEnt
         await er.async_migrate_entries(hass, entry.entry_id, _update_unique_id)
         hass.config_entries.async_update_entry(entry, version=2)
         _LOGGER.debug("Migrated config entry to version 2")
+
+    if entry.minor_version < 2:
+        # Entries are identified by address, so the same address can't be
+        # added twice and other addresses can be added alongside this one
+        data = entry.data
+        hass.config_entries.async_update_entry(
+            entry,
+            unique_id=address_unique_id(
+                data.get(CONF_COUNTY_ID, ""), data.get(CONF_STREET_CODE, ""), data.get(CONF_HOUSE_NO, "")
+            ),
+            minor_version=2,
+        )
+        _LOGGER.debug("Migrated config entry to minor version 2")
 
     return True
 

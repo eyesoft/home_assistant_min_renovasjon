@@ -1,15 +1,12 @@
-import aiohttp
 import re
 import logging
 import voluptuous as vol
 import homeassistant.helpers.config_validation as cv
 
-from typing import Dict, List, Tuple
-from homeassistant import config_entries, exceptions
-from homeassistant.core import HomeAssistant
-from homeassistant.core import callback
+from typing import Dict
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from dateutil.relativedelta import relativedelta
 from .api import ApiClient, ApiException
 from .coordinator import url_encode
 
@@ -21,10 +18,13 @@ from .const import (
     CONF_COUNTY_ID,
     CONF_DATE_FORMAT,
     DEFAULT_DATE_FORMAT,
-    CONF_FRACTION_IDS
+    CONF_FRACTION_IDS,
+    address_unique_id,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+CONF_ADDRESS = "address"
 
 
 async def _async_get_available_fractions(hass: HomeAssistant,
@@ -48,11 +48,164 @@ async def _async_get_available_fractions(hass: HomeAssistant,
     }
 
 
+def _address_label(address_info: tuple) -> str:
+    street, _, number, _, _, postal_code, postal = address_info
+    return f"{street} {number}, {postal_code} {postal}"
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 2
+    MINOR_VERSION = 2
 
-    _address_data: dict | None = None
-    _title: str = ""
+    def __init__(self) -> None:
+        self._candidates: dict[str, tuple] = {}
+        self._address_data: dict | None = None
+        self._title: str = ""
+
+    # --- Address search -------------------------------------------------
+
+    async def async_step_user(self, user_input=None):
+        """Handle the initial step."""
+        return await self._async_step_address("user", user_input)
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Let the user change the address of an existing entry."""
+        return await self._async_step_address("reconfigure", user_input)
+
+    async def _async_step_address(self, step_id: str, user_input):
+        errors = {}
+        search = None
+
+        if user_input is not None:
+            search = user_input[CONF_ADDRESS]
+            try:
+                error, candidates = await self._async_address_lookup(search)
+            except ApiException as err:
+                _LOGGER.error("Could not connect to the API: %s", err)
+                error, candidates = "cannot_connect", None
+            except Exception:
+                _LOGGER.exception("Unexpected exception")
+                error, candidates = "unknown", None
+
+            if error is not None:
+                errors["base"] = error
+            elif len(candidates) == 1:
+                return await self._async_address_selected(step_id, candidates[0])
+            else:
+                self._candidates = {str(index): item for index, item in enumerate(candidates)}
+                return await self.async_step_select_address()
+
+        return self._show_address_form(step_id, errors, search)
+
+    def _show_address_form(self, step_id: str, errors: dict, search: str | None = None):
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema({
+                vol.Required(CONF_ADDRESS, description={"suggested_value": search}): str
+            }),
+            errors=errors,
+        )
+
+    async def async_step_select_address(self, user_input=None):
+        """More than one address matched: let the user pick one."""
+        step_id = "reconfigure" if self.source == config_entries.SOURCE_RECONFIGURE else "user"
+
+        if user_input is not None:
+            return await self._async_address_selected(step_id, self._candidates[user_input[CONF_ADDRESS]])
+
+        return self.async_show_form(
+            step_id="select_address",
+            data_schema=vol.Schema({
+                vol.Required(CONF_ADDRESS): vol.In(
+                    {key: _address_label(item) for key, item in self._candidates.items()}
+                )
+            }),
+        )
+
+    async def _async_address_selected(self, step_id: str, address_info: tuple):
+        """An address has been chosen: validate it and continue."""
+        street, street_code, number, _, municipality_code, _, _ = address_info
+
+        try:
+            is_customer = await self._async_municipality_is_customer(str(municipality_code))
+        except ApiException as err:
+            _LOGGER.error("Could not connect to the API: %s", err)
+            return self.async_abort(reason="cannot_connect")
+
+        if not is_customer:
+            return self._show_address_form(step_id, {"base": "municipality_not_customer"})
+
+        data = {
+            CONF_STREET_NAME: street,
+            CONF_STREET_CODE: str(street_code),
+            CONF_HOUSE_NO: str(number),
+            CONF_COUNTY_ID: str(municipality_code),
+        }
+        title = _address_label(address_info)
+        unique_id = address_unique_id(data[CONF_COUNTY_ID], data[CONF_STREET_CODE], data[CONF_HOUSE_NO])
+
+        if self.source == config_entries.SOURCE_RECONFIGURE:
+            entry = self._get_reconfigure_entry()
+            for other in self._async_current_entries():
+                if other.entry_id != entry.entry_id and other.unique_id == unique_id:
+                    return self.async_abort(reason="already_configured")
+            return self.async_update_reload_and_abort(
+                entry, unique_id=unique_id, title=title, data=data
+            )
+
+        await self.async_set_unique_id(unique_id)
+        self._abort_if_unique_id_configured()
+
+        self._address_data = data
+        self._title = title
+        return await self.async_step_fractions()
+
+    async def _async_address_lookup(self, s: str) -> tuple:
+        """
+        Makes an API call to geonorge.no, the official resource for open geo data in Norway.
+        This function is used to get deterministic address properties that is needed for
+        further API calls with regards to Min Renovasjon, mainly municipality, municipality code,
+        street name and street code.
+        :param s: Search string for which address to search
+        :return: (error, list of address tuples)
+        """
+        regex = r"(.*ve)(i|g)(.*)"
+        subst = "\\1*\\3"
+        search_string = re.sub(regex, subst, s, 0, re.MULTILINE)
+
+        client = ApiClient(async_get_clientsession(self.hass))
+        data = await client.async_address_lookup(search_string)
+
+        if not data or not data.get("adresser"):
+            return "no_address_found", None
+
+        # The search ignores letters (1A, 1B), so identical hits are merged
+        candidates = list(dict.fromkeys(
+            (
+                item["adressenavn"],
+                item["adressekode"],
+                item["nummer"],
+                item["kommunenavn"],
+                item["kommunenummer"],
+                item["postnummer"],
+                item["poststed"],
+            )
+            for item in data["adresser"]
+        ))
+
+        return None, candidates
+
+    async def _async_municipality_is_customer(self, municipality_code: str) -> bool:
+        """
+        Make an API call to get all customers of the NorkartRenovasjon service which
+        supports the Min Renovasjon app. Then check if this municipality is actually
+        a customer or not.
+        :return: Boolean indicating if this municipality is a customer or not.
+        """
+        client = ApiClient(async_get_clientsession(self.hass))
+        return await client.async_municipality_is_app_customer(municipality_code)
+
+    # --- Fractions ------------------------------------------------------
 
     async def async_step_fractions(self, user_input=None):
         """Let the user choose which fractions to create sensors for."""
@@ -94,130 +247,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ),
         )
 
-    async def async_step_user(self, user_input=None):
-        """Handle the initial step."""
-        errors = {}
-        address = None
-
-        if self._async_current_entries():
-            return self.async_abort(reason="single_instance_allowed")
-
-        if user_input is not None:
-            try:
-                address = user_input["address"]
-                error, address_info, title = await self._get_address_info(address)
-
-                if error is not None:
-                    errors["base"] = error
-
-                if address_info is not None:
-                    self._address_data = address_info
-                    self._title = title
-
-            except ApiException as err:
-                _LOGGER.error("Could not connect to the API: %s", err)
-                errors["base"] = "cannot_connect"
-            except Exception:
-                _LOGGER.exception("Unexpected exception")
-                errors["base"] = "unknown"
-
-            if not errors and self._address_data is not None:
-                return await self.async_step_fractions()
-
-        # errors substitution in language file
-        return self.async_show_form(
-            step_id="user",
-
-            data_schema=vol.Schema({
-                vol.Required("address", default=address): str
-            }),
-            errors=errors
-        )
-
-    async def _get_address_info(self, address_search_string):
-        error, address_info = await self._async_address_lookup(address_search_string)
-
-        if error is not None:
-            return error, None, None
-
-        if address_info is not None:
-            (
-                self.street,
-                self.street_code,
-                self.number,
-                self.municipality,
-                self.municipality_code,
-                self.postal_code,
-                self.postal,
-            ) = address_info
-
-        if await self.municipality_is_app_customer:
-            text = "self.fractions = self._get_fractions()"
-        else:
-            return "municipality_not_customer", None, None
-
-        address = {
-            "street_name": self.street,
-            "street_code": str(self.street_code),
-            "house_no": str(self.number),
-            "county_id": str(self.municipality_code)
-        }
-
-        title = f"{self.street} {self.number}, {self.postal_code} {self.postal}"
-
-        return None, address, title
-
-    async def _async_address_lookup(self, s: str) -> Tuple:
-        """
-        Makes an API call to geonorge.no, the official resource for open geo data in Norway.
-        This function is used to get deterministic address properties that is needed for
-        further API calls with regards to Min Renovasjon, mainly municipality, municipality code,
-        street name and street code.
-        :param s: Search string for which address to search
-        :return: Tuple of address fields
-        """
-        error = None
-        data = None
-
-        regex = r"(.*ve)(i|g)(.*)"
-        subst = "\\1*\\3"
-        search_string = re.sub(regex, subst, s, 0, re.MULTILINE)
-
-        session = async_get_clientsession(self.hass)
-        client = ApiClient(session)
-        data = await client.async_address_lookup(search_string)
-
-        if data is None:
-            return "no_address_found", None
-
-        if not data["adresser"]:
-            return "no_address_found", None
-
-        if len(data["adresser"]) > 1:
-            return "multiple_addresses_found", None
-
-        return None, (
-            data["adresser"][0]["adressenavn"],
-            data["adresser"][0]["adressekode"],
-            data["adresser"][0]["nummer"],
-            data["adresser"][0]["kommunenavn"],
-            data["adresser"][0]["kommunenummer"],
-            data["adresser"][0]["postnummer"],
-            data["adresser"][0]["poststed"],
-        )
-
-    @property
-    async def municipality_is_app_customer(self) -> bool:
-        """
-        Make an API call to get all customers of the NorkartRenovasjon service which
-        supports the Min Renovasjon app. Then check if this municipality is actually
-        a customer or not.
-        :return: Boolean indicating if this municipality is a customer or not.
-        """
-        session = async_get_clientsession(self.hass)
-        client = ApiClient(session)
-        return await client.async_municipality_is_app_customer(self.municipality_code)
-
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
@@ -232,8 +261,8 @@ class MinRenovasjonFlowHandler(config_entries.OptionsFlow):
         """Manage the options."""
 
         if user_input is not None:
-            if "date_format" not in user_input:
-                user_input["date_format"] = "None"
+            if CONF_DATE_FORMAT not in user_input:
+                user_input[CONF_DATE_FORMAT] = "None"
 
             return self.async_create_entry(title=DOMAIN, data=user_input)
 

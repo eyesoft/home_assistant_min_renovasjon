@@ -17,5 +17,6 @@ class MinRenovasjonEntity(CoordinatorEntity[MinRenovasjonCoordinator]):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=NAME,
+            model=entry.title,
             entry_type=DeviceEntryType.SERVICE,
         )

@@ -6,6 +6,23 @@
         "description": "Enter your address information as 'street address, zip code'.",
         "data": {
           "address": "Address"
+        },
+        "data_description": {
+          "address": "For example 'Storgata 1, 0123'."
+        }
+      },
+      "select_address": {
+        "title": "Select address",
+        "description": "More than one address matched. Select yours.",
+        "data": {
+          "address": "Address"
+        }
+      },
+      "reconfigure": {
+        "title": "Change address",
+        "description": "Enter the new address as 'street address, zip code'. Fractions you have chosen are kept; check the options afterwards.",
+        "data": {
+          "address": "Address"
         }
       },
       "fractions": {
@@ -21,11 +38,11 @@
       "unknown": "Unknown error occured.",
       "cannot_connect": "Could not connect to Min Renovasjon. Try again later.",
       "municipality_not_customer": "Selected municipality is not a customer of Min Renovasjon!",
-      "no_address_found": "No address found.",
-      "multiple_addresses_found": "More than one addresses found. Only one address should be returned. Please narrow your search."
+      "no_address_found": "No address found."
     },
     "abort": {
-      "single_instance_allowed": "Only a single instance is allowed.",
+      "already_configured": "This address is already configured.",
+      "reconfigure_successful": "The address was changed.",
       "cannot_connect": "Could not connect to Min Renovasjon. Try again later.",
       "no_fractions": "No fractions were found for this address."
     }
