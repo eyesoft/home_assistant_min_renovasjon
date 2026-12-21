@@ -8,7 +8,6 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import ApiClient, ApiException
-from .coordinator import url_encode
 
 from .const import (
     DOMAIN,
@@ -36,7 +35,7 @@ async def _async_get_available_fractions(hass: HomeAssistant,
     client = ApiClient(async_get_clientsession(hass))
     fraction_list = await client.async_get_fraksjoner(municipality_code)
     calendar = await client.async_get_tommekalender(municipality_code,
-                                                    url_encode(street_name),
+                                                    street_name,
                                                     street_code,
                                                     house_no)
     calendar_ids = {item["FraksjonId"] for item in calendar or []}

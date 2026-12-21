@@ -3,18 +3,21 @@ import asyncio
 import json
 import logging
 import socket
+import urllib.parse
 
 from dateutil.relativedelta import relativedelta
 from homeassistant.util import dt as dt_util
+from yarl import URL
 from .const import (
     CONST_KOMMUNE_NUMMER,
     CONST_APP_KEY,
-    CONST_URL_FRAKSJONER,
-    CONST_URL_TOMMEKALENDER,
     CONST_APP_KEY_VALUE,
     NUM_MONTHS,
     APP_CUSTOMERS_URL,
-    ADDRESS_LOOKUP_URL
+    ADDRESS_LOOKUP_URL,
+    KOMTEK_PROXY_URLS,
+    KOMTEK_API_URL,
+    KOMTEK_CALENDAR_API_VERSION,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -27,60 +30,46 @@ class ApiClient:
     def __init__(self, session: aiohttp.ClientSession) -> None:
         self._session = session
 
-    async def async_get_data(self,
-                             kommune_nummer: str,
-                             gatenavn: str,
-                             gatekode: str,
-                             husnummer: str
-                             ):
-
-        tommekalender = await self.async_get_tommekalender(kommune_nummer,
-                                                           gatenavn,
-                                                           gatekode,
-                                                           husnummer)
-
-        fraksjoner = await self.async_get_fraksjoner(kommune_nummer)
-
-        return tommekalender, fraksjoner
-
     async def async_get_tommekalender(self,
                                       kommune_nummer: str,
                                       gatenavn: str,
                                       gatekode: str,
                                       husnummer: str
-                                      ):
-        headers = {CONST_KOMMUNE_NUMMER: kommune_nummer, CONST_APP_KEY: CONST_APP_KEY_VALUE}
-
+                                      ) -> list:
+        """Return the pickup dates, as a list of {"FraksjonId", "Tommedatoer"}."""
         today = dt_util.now().date()
-        fra_dato = today.strftime("%Y-%m-%d")
-        til_dato = (today + relativedelta(months=NUM_MONTHS)).strftime("%Y-%m-%d")
+        query = {
+            "gatenavn": gatenavn,
+            "gatekode": gatekode,
+            "husnr": husnummer,
+            "fraDato": today.strftime("%Y-%m-%d"),
+            "dato": (today + relativedelta(months=NUM_MONTHS)).strftime("%Y-%m-%d"),
+            "api-version": KOMTEK_CALENDAR_API_VERSION,
+        }
 
-        url = (CONST_URL_TOMMEKALENDER.replace('[gatenavn]', gatenavn)
-               .replace('[gatekode]', gatekode)
-               .replace('[husnr]', husnummer)
-               .replace('[fra_dato]', fra_dato)
-               .replace('[til_dato]', til_dato))
+        data = await self._komtek_get_json("tommekalender/", "calendar", kommune_nummer, query)
 
-        return await self._client_session_get_json(url, "calendar", headers)
+        # Version 1 returns the list directly. Version 2 wraps it in an object.
+        if isinstance(data, dict):
+            if data.get("UkjentAdresse"):
+                _LOGGER.warning("Min Renovasjon does not recognize the configured address")
+            data = data.get("Tommedatoer")
 
-    async def async_get_fraksjoner(self, kommune_nummer: str):
-        headers = {CONST_KOMMUNE_NUMMER: kommune_nummer, CONST_APP_KEY: CONST_APP_KEY_VALUE}
-        url = CONST_URL_FRAKSJONER
+        return data or []
 
-        return await self._client_session_get_json(url, "fractions", headers)
+    async def async_get_fraksjoner(self, kommune_nummer: str) -> list:
+        return await self._komtek_get_json("fraksjoner", "fractions", kommune_nummer)
 
     async def async_municipality_is_app_customer(self, kommune_nummer) -> bool:
-        url = APP_CUSTOMERS_URL
         params = {"Appid": "MobilOS-NorkartRenovasjon"}
 
-        customers = await self._client_session_get_json(url, "app customers", params=params)
+        customers = await self._client_session_get_json(APP_CUSTOMERS_URL, "app customers", params=params)
 
         return any(
             customer["Number"] == kommune_nummer for customer in customers
         )
 
     async def async_address_lookup(self, search_string):
-        url = ADDRESS_LOOKUP_URL
         params = {
             "sok": search_string,
             # Only get the relevant address fields
@@ -93,13 +82,40 @@ class ApiClient:
                        "adresser.poststed",
         }
 
-        return await self._client_session_get_json(url, "address lookup", params=params)
+        return await self._client_session_get_json(ADDRESS_LOOKUP_URL, "address lookup", params=params)
+
+    # Calls the Komtek API through Norkart's proxy. The target URL is passed as
+    # one properly encoded "server" parameter, so values like street names
+    # can't break the query. Falls back to the next proxy if one fails.
+    async def _komtek_get_json(self,
+                               path: str,
+                               what: str,
+                               kommune_nummer: str,
+                               query: dict | None = None):
+        headers = {CONST_KOMMUNE_NUMMER: kommune_nummer, CONST_APP_KEY: CONST_APP_KEY_VALUE}
+
+        target = f"{KOMTEK_API_URL}/{path}"
+        if query:
+            target += "?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
+        server = urllib.parse.quote(target, safe="")
+
+        last_error = None
+        for proxy_url in KOMTEK_PROXY_URLS:
+            try:
+                return await self._client_session_get_json(
+                    URL(f"{proxy_url}?server={server}", encoded=True), what, headers
+                )
+            except ApiException as exception:
+                _LOGGER.debug("Fetching %s failed using %s: %s", what, proxy_url, exception)
+                last_error = exception
+
+        raise last_error
 
     # Sends request to "url" and returns the response parsed as JSON.
     # Raises ApiException on any failure. "what" is used in messages instead
     # of the URL, which contains the user's address.
     async def _client_session_get_json(self,
-                                       url: str,
+                                       url: str | URL,
                                        what: str,
                                        headers: dict | None = None,
                                        params: dict | None = None
@@ -116,7 +132,8 @@ class ApiClient:
 
                 data = await resp.read()
 
-            return json.loads(data.decode("UTF-8"))
+            # "utf-8-sig" also accepts a byte order mark
+            return json.loads(data.decode("utf-8-sig"))
 
         except ApiException:
             raise

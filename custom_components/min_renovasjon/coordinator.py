@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import urllib.parse
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -62,7 +61,7 @@ class MinRenovasjonCoordinator(DataUpdateCoordinator[dict[int, Fraction]]):
             update_interval=UPDATE_INTERVAL,
         )
         data = config_entry.data
-        self._street_name = url_encode(data.get(CONF_STREET_NAME, ""))
+        self._street_name = data.get(CONF_STREET_NAME, "")
         self._street_code = data.get(CONF_STREET_CODE, "")
         self._house_no = data.get(CONF_HOUSE_NO, "")
         self._municipality_code = data.get(CONF_COUNTY_ID, "")
@@ -148,8 +147,3 @@ class MinRenovasjonCoordinator(DataUpdateCoordinator[dict[int, Fraction]]):
             )
 
         return result
-
-
-def url_encode(string: str) -> str:
-    """Encode once, even if the value is already encoded."""
-    return urllib.parse.quote(urllib.parse.unquote(string))
