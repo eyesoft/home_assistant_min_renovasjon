@@ -1,124 +1,100 @@
 import logging
-import homeassistant.helpers.config_validation as cv
-import voluptuous as vol
 
-from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.components.sensor import PLATFORM_SCHEMA
-from homeassistant.helpers.entity import Entity
-from datetime import date
-from datetime import timedelta
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
+
+from . import MinRenovasjonConfigEntry
 from .const import (
     DOMAIN,
     CONF_FRACTION_IDS,
-    CONF_FRACTION_ID
 )
+from .coordinator import Fraction, MinRenovasjonCoordinator
 
 _LOGGER = logging.getLogger(__name__)
-SCAN_INTERVAL = timedelta(hours=1)
-
-PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
-    vol.Required(CONF_FRACTION_ID): vol.All(cv.ensure_list),
-})
 
 
-async def async_setup_platform(hass, config, add_entities, discovery_info=None):
-    min_renovasjon = hass.data[DOMAIN]["data"]
-    calendar_list = await min_renovasjon.async_get_calendar_list()
-    fraction_ids = config.get(CONF_FRACTION_ID)
-
-    add_entities(MinRenovasjonSensor(min_renovasjon, fraction_id, calendar_list) for fraction_id in fraction_ids)
-
-
-async def async_setup_entry(hass, config_entry, async_add_entities):
-    min_renovasjon = hass.data[DOMAIN]["data"]
-    calendar_list = await min_renovasjon.async_get_calendar_list()
-
-    entities = []
+async def async_setup_entry(
+    hass: HomeAssistant,
+    config_entry: MinRenovasjonConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    coordinator = config_entry.runtime_data
     fraction_ids = config_entry.options.get(CONF_FRACTION_IDS, [])
 
-    for fraction_id in fraction_ids:
-        entities.append(MinRenovasjonSensor(min_renovasjon, fraction_id, calendar_list))
+    async_add_entities(
+        MinRenovasjonSensor(coordinator, fraction_id) for fraction_id in fraction_ids
+    )
 
-    async_add_entities(entities)
 
+class MinRenovasjonSensor(CoordinatorEntity[MinRenovasjonCoordinator], SensorEntity):
 
-class MinRenovasjonSensor(Entity):
-
-    def __init__(self, min_renovasjon, fraction_id, calendar_list):
-        """Initialize with API object, device id."""
-        self._state = None
-        self._calendar_list = calendar_list
-        self._min_renovasjon = min_renovasjon
+    def __init__(self, coordinator: MinRenovasjonCoordinator, fraction_id) -> None:
+        super().__init__(coordinator)
         self._fraction_id = int(fraction_id)
-        self._available = True
-        self._attributes = {}
+        self._attr_unique_id = "{0}_{1}".format(DOMAIN, self._fraction_id)
 
     @property
-    def should_poll(self):
-        return True
+    def _fraction(self) -> Fraction | None:
+        if self.coordinator.data is None:
+            return None
+        return self.coordinator.data.get(self._fraction_id)
 
     @property
-    def device_class(self):
-        """Return the class of this device."""
-        return "date"
+    def _uses_raw_date(self) -> bool:
+        return not self.coordinator.date_format or self.coordinator.date_format == "None"
 
     @property
-    def available(self):
-        """Could the device be accessed during the last update call."""
-        return self._available
-
-    @property
-    def entity_picture(self):
-        """Return entity specific state attributes."""
-        if self._calendar_list is not None:
-            for fraction in self._calendar_list:
-                if int(fraction[0]) == self._fraction_id:
-                    return fraction[2]
-        return None
-
-    @property
-    def extra_state_attributes(self):
-        """Return entity specific state attributes."""
-        return self._attributes
+    def available(self) -> bool:
+        return super().available and self._fraction is not None
 
     @property
     def name(self):
         """Return the name."""
-        if self._calendar_list is not None:
-            for fraction in self._calendar_list:
-                if int(fraction[0]) == self._fraction_id:
-                    return fraction[1]
-        return None
+        fraction = self._fraction
+        return fraction.name if fraction is not None else None
 
     @property
-    def unique_id(self) -> str:
-        """Return unique ID."""
-        return "{0}_{1}".format(DOMAIN, self._fraction_id)
+    def device_class(self):
+        # A "date" sensor must have a date as state. When the user has chosen
+        # a date format the state is a formatted string, so no device class.
+        return SensorDeviceClass.DATE if self._uses_raw_date else None
 
     @property
-    def state(self):
-        """Return the state/date of the fraction."""
-        return self._min_renovasjon.format_date(self._state)
+    def entity_picture(self):
+        fraction = self._fraction
+        return fraction.icon if fraction is not None else None
 
-    async def async_update(self):
-        """Update calendar."""
-        fraction = await self._min_renovasjon.async_get_calender_for_fraction(self._fraction_id)
+    @property
+    def native_value(self):
+        """Return the date of the next pickup."""
+        fraction = self._fraction
+        if fraction is None or fraction.first_date is None:
+            return None
+        if self._uses_raw_date:
+            return fraction.first_date.date()
+        return self.coordinator.format_date(fraction.first_date)
 
-        if fraction is not None:
-            if fraction[3] is not None:
-                pickupDate = fraction[3].date()
-                today = date.today()
-                diff = pickupDate - today
-                self._state = fraction[3]
+    @property
+    def extra_state_attributes(self):
+        fraction = self._fraction
+        if fraction is None:
+            return {}
 
-                self._attributes['days_to_pickup'] = diff.days
-                self._attributes['formatted_date'] = self._min_renovasjon.format_date(self._state)
-                self._attributes['raw_date'] = self._state
-                self._attributes['date_next_pickup'] = fraction[4]
-                self._attributes['fraction_id'] = self._fraction_id
-                self._attributes['fraction_name'] = fraction[1]
-                self._attributes['fraction_icon'] = fraction[2]
-                self._attributes['pickup_days'] = fraction[5]
+        attributes = {
+            "fraction_id": self._fraction_id,
+            "fraction_name": fraction.name,
+            "fraction_icon": fraction.icon,
+            "pickup_days": fraction.all_dates,
+        }
 
-    async def async_added_to_hass(self):
-        await self.async_update()
+        if fraction.first_date is not None:
+            diff = fraction.first_date.date() - dt_util.now().date()
+            attributes["days_to_pickup"] = diff.days
+            attributes["formatted_date"] = self.coordinator.format_date(fraction.first_date)
+            attributes["raw_date"] = fraction.first_date
+            attributes["date_next_pickup"] = fraction.next_date
+
+        return attributes

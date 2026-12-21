@@ -15,6 +15,7 @@
     },
     "error": {
       "unknown": "Ukjent feil oppstod.",
+      "cannot_connect": "Kunne ikke koble til Min Renovasjon. Prøv igjen senere.",
       "municipality_not_customer": "Valgt kommune er ikke en kunde av Min Renovasjon!",
       "no_address_found": "Ingen adresse funnet.",
       "multiple_addresses_found": "Mer enn en adresse funnet. Vennligst begrens søket."
@@ -27,12 +28,15 @@
     "step": {
       "init": {
         "title": "Min Renovasjon avfallstyper",
-        "description": "Velg de avfallstypene det skal lages sensor for. Home Assistant må deretter startes på nytt.",
+        "description": "Velg de avfallstypene det skal lages sensor for. Integrasjonen lastes automatisk på nytt når du lagrer.",
         "data": {
           "fraction_ids": "Avfallstyper",
           "date_format": "Datoformatering"
         }
       }
+    },
+    "abort": {
+      "cannot_connect": "Kunne ikke koble til Min Renovasjon. Prøv igjen senere."
     }
   }
 }

@@ -1,86 +1,73 @@
 import logging
+from datetime import datetime, timedelta
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
-from homeassistant.core import callback
-from homeassistant.util.dt import parse_datetime, as_utc, now
-from datetime import datetime
-from .const import (DOMAIN)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
+
+from . import MinRenovasjonConfigEntry
+from .coordinator import DATE_TIME_FORMAT, MinRenovasjonCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
 
-async def async_setup_entry(hass, config_entry, async_add_entities):
-    min_renovasjon = hass.data[DOMAIN]["data"]
-    async_add_entities([MinRenovasjonCalendarEntity("Min Renovasjon Calendar", config_entry, min_renovasjon)])
+async def async_setup_entry(
+    hass: HomeAssistant,
+    config_entry: MinRenovasjonConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    async_add_entities(
+        [MinRenovasjonCalendarEntity("Min Renovasjon Calendar", config_entry, config_entry.runtime_data)]
+    )
 
 
-class MinRenovasjonCalendarEntity(CalendarEntity):
+class MinRenovasjonCalendarEntity(CoordinatorEntity[MinRenovasjonCoordinator], CalendarEntity):
     """Representation of a MinRenovasjon Calendar Entity."""
 
-    def __init__(self, calendar_name, config_entry, min_renovasjon):
+    def __init__(self, calendar_name, config_entry, coordinator: MinRenovasjonCoordinator) -> None:
         """Initialize the calendar entity."""
-        self._calendar_name = calendar_name
-        self._config_entry = config_entry
-        self._min_renovasjon = min_renovasjon
-        self._events = []
+        super().__init__(coordinator)
+        self._attr_name = calendar_name
+        self._attr_unique_id = f"{config_entry.entry_id}"
 
-    @property
-    def name(self):
-        """Return the name of the calendar entity."""
-        return self._calendar_name
-
-    @property
-    def event(self):
-        """Return the next upcoming event."""
-        return self._get_next_event()
-
-    @property
-    def unique_id(self):
-        """Return a unique ID to use for this entity."""
-        return f"{self._config_entry.entry_id}"
-
-    async def async_get_events(self, hass, start_date: datetime, end_date: datetime) -> list[CalendarEvent]:
-        """Return calendar events within a datetime range."""
-        start_date = as_utc(start_date)
-        end_date = as_utc(end_date)
-        event_list = []
-
-        for event in self._events:
-            if event:
-                if start_date.date() <= event.start <= end_date.date():
-                    event_list.append(event)
-
-        return event_list
-
-    async def async_update(self):
-        """Update the calendar with new events from the API."""
-        self._events = await self._fetch_events()
-
-    async def _fetch_events(self):
-        """Call Min Renovasjon to fetch delivery dates."""
+    def _all_events(self) -> list[CalendarEvent]:
+        """Build all pickup events (all-day events), sorted by date."""
         events = []
-        calendar_list = await self._min_renovasjon.async_get_calendar_list()
 
-        for entry in calendar_list:
-            if entry:
-                fraction_name = entry[1]
-                pickup_dates = entry[5]
+        for fraction in (self.coordinator.data or {}).values():
+            for pickup_date in fraction.all_dates:
+                if not pickup_date:
+                    continue
+                start = datetime.strptime(pickup_date, DATE_TIME_FORMAT).date()
+                events.append(CalendarEvent(
+                    summary=fraction.name,
+                    start=start,
+                    # The end of an all-day event is exclusive
+                    end=start + timedelta(days=1),
+                ))
 
-                for pickup_date in pickup_dates:
-                    if pickup_date:
-                        pickup_date_formatted = datetime.strptime(pickup_date, "%Y-%m-%dT%H:%M:%S")
-
-                        events.append(CalendarEvent(
-                            summary=fraction_name,
-                            start=pickup_date_formatted.date(),
-                            end=pickup_date_formatted.date()
-                        ))
-
-        self._events = events
+        events.sort(key=lambda event: (event.start, event.summary))
         return events
 
-    def _get_next_event(self):
-        """Return the next upcoming event."""
-        if not self._events:
-            return None
-        return self._events[0]
+    @property
+    def event(self) -> CalendarEvent | None:
+        """Return the next upcoming (or ongoing) event."""
+        today = dt_util.now().date()
+        for event in self._all_events():
+            if event.end > today:
+                return event
+        return None
+
+    async def async_get_events(self, hass: HomeAssistant, start_date: datetime, end_date: datetime) -> list[CalendarEvent]:
+        """Return calendar events within a datetime range."""
+        events = []
+
+        for event in self._all_events():
+            event_start = dt_util.start_of_local_day(event.start)
+            event_end = dt_util.start_of_local_day(event.end)
+            if event_start < end_date and event_end > start_date:
+                events.append(event)
+
+        return events

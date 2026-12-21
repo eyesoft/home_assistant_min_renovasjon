@@ -49,6 +49,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if address_info is not None:
                     return self.async_create_entry(title=title, data=address_info)
 
+            except ApiException as err:
+                _LOGGER.error("Could not connect to the API: %s", err)
+                errors["base"] = "cannot_connect"
             except Exception:
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
@@ -157,10 +160,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class MinRenovasjonFlowHandler(config_entries.OptionsFlow):
     """Options flow handler."""
 
-    @property
-    def config_entry(self):
-        return self.hass.config_entries.async_get_entry(self.handler)
-
     async def async_step_init(self, user_input=None):
         """Manage the options."""
 
@@ -179,8 +178,13 @@ class MinRenovasjonFlowHandler(config_entries.OptionsFlow):
         street_code = self.config_entry.data.get(CONF_STREET_CODE, "")
         house_no = self.config_entry.data.get(CONF_HOUSE_NO, "")
 
-        fraction_list = await self._get_fractions(municipality_code)
-        calendar = await self._get_calendar(municipality_code, street_name, street_code, house_no)
+        try:
+            fraction_list = await self._get_fractions(municipality_code)
+            calendar = await self._get_calendar(municipality_code, street_name, street_code, house_no)
+        except ApiException as err:
+            _LOGGER.error("Could not fetch fractions: %s", err)
+            return self.async_abort(reason="cannot_connect")
+
         fractions = {}
 
         for fraction in fraction_list:

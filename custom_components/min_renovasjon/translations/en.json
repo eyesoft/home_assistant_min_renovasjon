@@ -15,6 +15,7 @@
     },
     "error": {
       "unknown": "Unknown error occured.",
+      "cannot_connect": "Could not connect to Min Renovasjon. Try again later.",
       "municipality_not_customer": "Selected municipality is not a customer of Min Renovasjon!",
       "no_address_found": "No address found.",
       "multiple_addresses_found": "More than one addresses found. Only one address should be returned. Please narrow your search."
@@ -27,12 +28,15 @@
     "step": {
       "init": {
         "title": "Min Renovasjon fractions",
-        "description": "Select fractions from which sensors are to be made. Home Assistant needs to be restartet when done.",
+        "description": "Select fractions from which sensors are to be made. The integration reloads automatically when saved.",
         "data": {
           "fraction_ids": "Fractions",
           "date_format": "Date formatting"
         }
       }
+    },
+    "abort": {
+      "cannot_connect": "Could not connect to Min Renovasjon. Try again later."
     }
   }
 }

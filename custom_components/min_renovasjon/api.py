@@ -5,9 +5,7 @@ import logging
 import socket
 
 from dateutil.relativedelta import relativedelta
-from datetime import date
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 from .const import (
     CONST_KOMMUNE_NUMMER,
     CONST_APP_KEY,
@@ -20,6 +18,8 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
 
 
 class ApiClient:
@@ -51,8 +51,9 @@ class ApiClient:
                                       ):
         headers = {CONST_KOMMUNE_NUMMER: kommune_nummer, CONST_APP_KEY: CONST_APP_KEY_VALUE}
 
-        fra_dato = date.today().strftime("%Y-%m-%d")
-        til_dato = (date.today() + relativedelta(months=NUM_MONTHS)).strftime("%Y-%m-%d")
+        today = dt_util.now().date()
+        fra_dato = today.strftime("%Y-%m-%d")
+        til_dato = (today + relativedelta(months=NUM_MONTHS)).strftime("%Y-%m-%d")
 
         url = (CONST_URL_TOMMEKALENDER.replace('[gatenavn]', gatenavn)
                .replace('[gatekode]', gatekode)
@@ -60,23 +61,19 @@ class ApiClient:
                .replace('[fra_dato]', fra_dato)
                .replace('[til_dato]', til_dato))
 
-        data = await self._client_session_get_data(url, headers)
-        return json.loads(data)
+        return await self._client_session_get_json(url, "calendar", headers)
 
     async def async_get_fraksjoner(self, kommune_nummer: str):
         headers = {CONST_KOMMUNE_NUMMER: kommune_nummer, CONST_APP_KEY: CONST_APP_KEY_VALUE}
         url = CONST_URL_FRAKSJONER
 
-        data = await self._client_session_get_data(url, headers)
-        return json.loads(data)
+        return await self._client_session_get_json(url, "fractions", headers)
 
     async def async_municipality_is_app_customer(self, kommune_nummer) -> bool:
-        customers = None
         url = APP_CUSTOMERS_URL
         params = {"Appid": "MobilOS-NorkartRenovasjon"}
 
-        data = await self._client_session_get_data(url, params=params)
-        customers = json.loads(data)
+        customers = await self._client_session_get_json(url, "app customers", params=params)
 
         return any(
             customer["Number"] == kommune_nummer for customer in customers
@@ -96,46 +93,42 @@ class ApiClient:
                        "adresser.poststed",
         }
 
-        data = await self._client_session_get_data(url, params=params)
-        return json.loads(data)
+        return await self._client_session_get_json(url, "address lookup", params=params)
 
-    # Sends request to "url" and return data as "UTF-8"
-    async def _client_session_get_data(self,
+    # Sends request to "url" and returns the response parsed as JSON.
+    # Raises ApiException on any failure. "what" is used in messages instead
+    # of the URL, which contains the user's address.
+    async def _client_session_get_json(self,
                                        url: str,
+                                       what: str,
                                        headers: dict | None = None,
                                        params: dict | None = None
                                        ):
         try:
-            _LOGGER.debug(f"Fetching data from server")
+            _LOGGER.debug("Fetching %s from server", what)
 
-            async with self._session.get(url, params=params, headers=headers) as resp:
+            async with self._session.get(url,
+                                         params=params,
+                                         headers=headers,
+                                         timeout=REQUEST_TIMEOUT) as resp:
+                if not resp.ok:
+                    raise ApiException(f"Unexpected response for {what}: HTTP {resp.status}")
+
                 data = await resp.read()
 
-                if resp.ok:
-                    return data.decode("UTF-8")
-                else:
-                    _LOGGER.error("GET returned: %s", resp)
-                    return None
+            return json.loads(data.decode("UTF-8"))
+
+        except ApiException:
+            raise
 
         except asyncio.TimeoutError as exception:
-            raise ApiException(
-                f"Request timeout ({url})"
-            ) from exception
-
-        except (KeyError, TypeError) as exception:
-            raise ApiException(
-                f"Parse error: {exception} ({url})"
-            ) from exception
+            raise ApiException(f"Request timeout ({what})") from exception
 
         except (aiohttp.ClientError, socket.gaierror) as exception:
-            raise ApiException(
-                f"Request error: {exception} ({url})"
-            ) from exception
+            raise ApiException(f"Request error ({what}): {exception}") from exception
 
-        except Exception as exception:
-            raise ApiException(
-                f"Exception: {exception} ({url})"
-            ) from exception
+        except (UnicodeDecodeError, ValueError) as exception:
+            raise ApiException(f"Parse error ({what}): {exception}") from exception
 
 
 class ApiException(Exception):
