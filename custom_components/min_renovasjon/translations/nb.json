@@ -5,11 +5,15 @@
         "title": "Min Renovasjon adresseinformasjon",
         "description": "Tast inn din adresse som 'gateadresse, postnummer'.",
         "data": {
-          "street_name": "Gatenavn",
-          "street_code": "Gatekode",
-          "house_no": "Husnummer",
-          "county_id": "FylkeId",
-          "date_format": "Datoformat"
+          "address": "Adresse"
+        }
+      },
+      "fractions": {
+        "title": "Min Renovasjon avfallstyper",
+        "description": "Velg de avfallstypene det skal lages sensor for. Dette kan endres senere under innstillinger.",
+        "data": {
+          "fraction_ids": "Avfallstyper",
+          "date_format": "Datoformatering"
         }
       }
     },
@@ -21,7 +25,9 @@
       "multiple_addresses_found": "Mer enn en adresse funnet. Vennligst begrens søket."
     },
     "abort": {
-        "single_instance_allowed": "Denne integrasjonen kan kun konfigureres én gang."
+      "single_instance_allowed": "Denne integrasjonen kan kun konfigureres én gang.",
+      "cannot_connect": "Kunne ikke koble til Min Renovasjon. Prøv igjen senere.",
+      "no_fractions": "Fant ingen avfallstyper for denne adressen."
     }
   },
   "options": {
@@ -37,6 +43,13 @@
     },
     "abort": {
       "cannot_connect": "Kunne ikke koble til Min Renovasjon. Prøv igjen senere."
+    }
+  },
+  "entity": {
+    "calendar": {
+      "calendar": {
+        "name": "Kalender"
+      }
     }
   }
 }

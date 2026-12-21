@@ -5,11 +5,15 @@
         "title": "Min Renovasjon address information",
         "description": "Enter your address information as 'street address, zip code'.",
         "data": {
-          "street_name": "Street name",
-          "street_code": "Street code",
-          "house_no": "House no",
-          "county_id": "County Id",
-          "date_format": "Date format"
+          "address": "Address"
+        }
+      },
+      "fractions": {
+        "title": "Min Renovasjon fractions",
+        "description": "Select the fractions sensors are to be made for. This can be changed later in the options.",
+        "data": {
+          "fraction_ids": "Fractions",
+          "date_format": "Date formatting"
         }
       }
     },
@@ -21,7 +25,9 @@
       "multiple_addresses_found": "More than one addresses found. Only one address should be returned. Please narrow your search."
     },
     "abort": {
-        "single_instance_allowed": "Only a single instance is allowed."
+      "single_instance_allowed": "Only a single instance is allowed.",
+      "cannot_connect": "Could not connect to Min Renovasjon. Try again later.",
+      "no_fractions": "No fractions were found for this address."
     }
   },
   "options": {
@@ -37,6 +43,13 @@
     },
     "abort": {
       "cannot_connect": "Could not connect to Min Renovasjon. Try again later."
+    }
+  },
+  "entity": {
+    "calendar": {
+      "calendar": {
+        "name": "Calendar"
+      }
     }
   }
 }

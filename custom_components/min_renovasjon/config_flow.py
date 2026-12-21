@@ -11,6 +11,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from dateutil.relativedelta import relativedelta
 from .api import ApiClient, ApiException
+from .coordinator import url_encode
 
 from .const import (
     DOMAIN,
@@ -26,9 +27,72 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+async def _async_get_available_fractions(hass: HomeAssistant,
+                                         municipality_code: str,
+                                         street_name: str,
+                                         street_code: str,
+                                         house_no: str) -> Dict[str, str]:
+    """Return {fraction id: name} for the fractions that exist at the address."""
+    client = ApiClient(async_get_clientsession(hass))
+    fraction_list = await client.async_get_fraksjoner(municipality_code)
+    calendar = await client.async_get_tommekalender(municipality_code,
+                                                    url_encode(street_name),
+                                                    street_code,
+                                                    house_no)
+    calendar_ids = {item["FraksjonId"] for item in calendar or []}
+
+    return {
+        str(fraction["Id"]): fraction["Navn"]
+        for fraction in fraction_list
+        if not calendar or fraction["Id"] in calendar_ids
+    }
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    VERSION = 1
-    CONNECTION_CLASS = config_entries.CONN_CLASS_CLOUD_POLL
+    VERSION = 2
+
+    _address_data: dict | None = None
+    _title: str = ""
+
+    async def async_step_fractions(self, user_input=None):
+        """Let the user choose which fractions to create sensors for."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title=self._title,
+                data=self._address_data,
+                options={
+                    CONF_FRACTION_IDS: user_input[CONF_FRACTION_IDS],
+                    # An empty field means "show the raw date"
+                    CONF_DATE_FORMAT: user_input.get(CONF_DATE_FORMAT) or "None",
+                },
+            )
+
+        try:
+            fractions = await _async_get_available_fractions(
+                self.hass,
+                self._address_data[CONF_COUNTY_ID],
+                self._address_data[CONF_STREET_NAME],
+                self._address_data[CONF_STREET_CODE],
+                self._address_data[CONF_HOUSE_NO],
+            )
+        except ApiException as err:
+            _LOGGER.error("Could not fetch fractions: %s", err)
+            return self.async_abort(reason="cannot_connect")
+
+        if not fractions:
+            return self.async_abort(reason="no_fractions")
+
+        return self.async_show_form(
+            step_id="fractions",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_FRACTION_IDS, default=list(fractions)): cv.multi_select(fractions),
+                    vol.Optional(
+                        CONF_DATE_FORMAT, description={"suggested_value": DEFAULT_DATE_FORMAT}
+                    ): cv.string,
+                }
+            ),
+        )
 
     async def async_step_user(self, user_input=None):
         """Handle the initial step."""
@@ -47,7 +111,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors["base"] = error
 
                 if address_info is not None:
-                    return self.async_create_entry(title=title, data=address_info)
+                    self._address_data = address_info
+                    self._title = title
 
             except ApiException as err:
                 _LOGGER.error("Could not connect to the API: %s", err)
@@ -55,6 +120,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except Exception:
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
+
+            if not errors and self._address_data is not None:
+                return await self.async_step_fractions()
 
         # errors substitution in language file
         return self.async_show_form(
@@ -179,20 +247,12 @@ class MinRenovasjonFlowHandler(config_entries.OptionsFlow):
         house_no = self.config_entry.data.get(CONF_HOUSE_NO, "")
 
         try:
-            fraction_list = await self._get_fractions(municipality_code)
-            calendar = await self._get_calendar(municipality_code, street_name, street_code, house_no)
+            fractions = await _async_get_available_fractions(
+                self.hass, municipality_code, street_name, street_code, house_no
+            )
         except ApiException as err:
             _LOGGER.error("Could not fetch fractions: %s", err)
             return self.async_abort(reason="cannot_connect")
-
-        fractions = {}
-
-        for fraction in fraction_list:
-            if calendar is not None:
-                if [item for item in calendar if item["FraksjonId"] == fraction["Id"]]:
-                    fractions[str(fraction["Id"])] = fraction["Navn"]
-            else:
-                fractions[str(fraction["Id"])] = fraction["Navn"]
 
         return self.async_show_form(
             step_id="init",
@@ -203,16 +263,3 @@ class MinRenovasjonFlowHandler(config_entries.OptionsFlow):
                 }
             )
         )
-
-    async def _get_fractions(self, kommune_nummer) -> Dict:
-        session = async_get_clientsession(self.hass)
-        client = ApiClient(session)
-        return await client.async_get_fraksjoner(kommune_nummer)
-
-    async def _get_calendar(self, municipality_code, street_name, street_code, house_no) -> Dict:
-        session = async_get_clientsession(self.hass)
-        client = ApiClient(session)
-        return await client.async_get_tommekalender(municipality_code,
-                                                    street_name,
-                                                    street_code,
-                                                    house_no)

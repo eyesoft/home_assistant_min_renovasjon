@@ -62,7 +62,7 @@ class MinRenovasjonCoordinator(DataUpdateCoordinator[dict[int, Fraction]]):
             update_interval=UPDATE_INTERVAL,
         )
         data = config_entry.data
-        self._street_name = self._url_encode(data.get(CONF_STREET_NAME, ""))
+        self._street_name = url_encode(data.get(CONF_STREET_NAME, ""))
         self._street_code = data.get(CONF_STREET_CODE, "")
         self._house_no = data.get(CONF_HOUSE_NO, "")
         self._municipality_code = data.get(CONF_COUNTY_ID, "")
@@ -149,7 +149,7 @@ class MinRenovasjonCoordinator(DataUpdateCoordinator[dict[int, Fraction]]):
 
         return result
 
-    @staticmethod
-    def _url_encode(string: str) -> str:
-        """Encode once, even if the value is already encoded."""
-        return urllib.parse.quote(urllib.parse.unquote(string))
+
+def url_encode(string: str) -> str:
+    """Encode once, even if the value is already encoded."""
+    return urllib.parse.quote(urllib.parse.unquote(string))

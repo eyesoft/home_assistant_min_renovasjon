@@ -3,15 +3,12 @@ import logging
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import MinRenovasjonConfigEntry
-from .const import (
-    DOMAIN,
-    CONF_FRACTION_IDS,
-)
+from .const import CONF_FRACTION_IDS
 from .coordinator import Fraction, MinRenovasjonCoordinator
+from .entity import MinRenovasjonEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,12 +26,12 @@ async def async_setup_entry(
     )
 
 
-class MinRenovasjonSensor(CoordinatorEntity[MinRenovasjonCoordinator], SensorEntity):
+class MinRenovasjonSensor(MinRenovasjonEntity, SensorEntity):
 
     def __init__(self, coordinator: MinRenovasjonCoordinator, fraction_id) -> None:
         super().__init__(coordinator)
         self._fraction_id = int(fraction_id)
-        self._attr_unique_id = "{0}_{1}".format(DOMAIN, self._fraction_id)
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{self._fraction_id}"
 
     @property
     def _fraction(self) -> Fraction | None:
