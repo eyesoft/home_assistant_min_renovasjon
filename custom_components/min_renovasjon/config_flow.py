@@ -170,7 +170,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """
         regex = r"(.*ve)(i|g)(.*)"
         subst = "\\1*\\3"
-        search_string = re.sub(regex, subst, s, 0, re.MULTILINE)
+        search_string = re.sub(regex, subst, s, flags=re.MULTILINE)
 
         client = ApiClient(async_get_clientsession(self.hass))
         data = await client.async_address_lookup(search_string)

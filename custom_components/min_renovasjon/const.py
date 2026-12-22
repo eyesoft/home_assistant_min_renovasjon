@@ -1,6 +1,4 @@
-VERSION = "2.6.1"
 NAME = "Min Renovasjon"
-ISSUE_URL = "https://github.com/eyesoft/home_assistant_min_renovasjon/issues"
 DOMAIN = "min_renovasjon"
 CONF_STREET_NAME = "street_name"
 CONF_STREET_CODE = "street_code"
@@ -31,13 +29,5 @@ KOMTEK_PROXY_URLS = (
 )
 KOMTEK_API_URL = "https://komteksky.norkart.no/MinRenovasjon.Api/api"
 KOMTEK_CALENDAR_API_VERSION = "2"
-NUM_MONTHS = 6
-STARTUP_MESSAGE = f"""
--------------------------------------------------------------------
-{NAME}
-Version: {VERSION}
-This is a custom integration!
-If you have any issues with this you need to open an issue here:
-{ISSUE_URL}
--------------------------------------------------------------------
-"""
+# How far ahead pickup dates are fetched (about six months)
+CALENDAR_DAYS_AHEAD = 183

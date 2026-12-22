@@ -5,14 +5,14 @@ import logging
 import socket
 import urllib.parse
 
-from dateutil.relativedelta import relativedelta
+from datetime import timedelta
 from homeassistant.util import dt as dt_util
 from yarl import URL
 from .const import (
     CONST_KOMMUNE_NUMMER,
     CONST_APP_KEY,
     CONST_APP_KEY_VALUE,
-    NUM_MONTHS,
+    CALENDAR_DAYS_AHEAD,
     APP_CUSTOMERS_URL,
     ADDRESS_LOOKUP_URL,
     KOMTEK_PROXY_URLS,
@@ -43,7 +43,7 @@ class ApiClient:
             "gatekode": gatekode,
             "husnr": husnummer,
             "fraDato": today.strftime("%Y-%m-%d"),
-            "dato": (today + relativedelta(months=NUM_MONTHS)).strftime("%Y-%m-%d"),
+            "dato": (today + timedelta(days=CALENDAR_DAYS_AHEAD)).strftime("%Y-%m-%d"),
             "api-version": KOMTEK_CALENDAR_API_VERSION,
         }
 
@@ -127,7 +127,7 @@ class ApiClient:
                                          params=params,
                                          headers=headers,
                                          timeout=REQUEST_TIMEOUT) as resp:
-                if not resp.ok:
+                if resp.status >= 400:
                     raise ApiException(f"Unexpected response for {what}: HTTP {resp.status}")
 
                 data = await resp.read()
