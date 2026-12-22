@@ -1,7 +1,6 @@
 {
     "name": "Min renovasjon",
     "render_readme": true,
-    "domains": ["sensor", "calendar"],
     "country": ["NO"],
     "homeassistant": "2024.12.0"
 }
