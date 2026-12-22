@@ -5,33 +5,67 @@
         "title": "Min Renovasjon adresseinformasjon",
         "description": "Tast inn din adresse som 'gateadresse, postnummer'.",
         "data": {
-          "street_name": "Gatenavn",
-          "street_code": "Gatekode",
-          "house_no": "Husnummer",
-          "county_id": "FylkeId",
-          "date_format": "Datoformat"
+          "address": "Adresse"
+        },
+        "data_description": {
+          "address": "For eksempel 'Storgata 1, 0123'."
+        }
+      },
+      "select_address": {
+        "title": "Velg adresse",
+        "description": "Flere adresser passet til søket. Velg din.",
+        "data": {
+          "address": "Adresse"
+        }
+      },
+      "reconfigure": {
+        "title": "Endre adresse",
+        "description": "Tast inn den nye adressen som 'gateadresse, postnummer'. Valgte avfallstyper beholdes; sjekk innstillingene etterpå.",
+        "data": {
+          "address": "Adresse"
+        }
+      },
+      "fractions": {
+        "title": "Min Renovasjon avfallstyper",
+        "description": "Velg de avfallstypene det skal lages sensor for. Dette kan endres senere under innstillinger.",
+        "data": {
+          "fraction_ids": "Avfallstyper",
+          "date_format": "Datoformatering"
         }
       }
     },
     "error": {
       "unknown": "Ukjent feil oppstod.",
+      "cannot_connect": "Kunne ikke koble til Min Renovasjon. Prøv igjen senere.",
       "municipality_not_customer": "Valgt kommune er ikke en kunde av Min Renovasjon!",
-      "no_address_found": "Ingen adresse funnet.",
-      "multiple_addresses_found": "Mer enn en adresse funnet. Vennligst begrens søket."
+      "no_address_found": "Ingen adresse funnet."
     },
     "abort": {
-        "single_instance_allowed": "Denne integrasjonen kan kun konfigureres én gang."
+      "already_configured": "Denne adressen er allerede konfigurert.",
+      "reconfigure_successful": "Adressen ble endret.",
+      "cannot_connect": "Kunne ikke koble til Min Renovasjon. Prøv igjen senere.",
+      "no_fractions": "Fant ingen avfallstyper for denne adressen."
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "Min Renovasjon avfallstyper",
-        "description": "Velg de avfallstypene det skal lages sensor for. Home Assistant må deretter startes på nytt.",
+        "description": "Velg de avfallstypene det skal lages sensor for. Integrasjonen lastes automatisk på nytt når du lagrer.",
         "data": {
           "fraction_ids": "Avfallstyper",
           "date_format": "Datoformatering"
         }
+      }
+    },
+    "abort": {
+      "cannot_connect": "Kunne ikke koble til Min Renovasjon. Prøv igjen senere."
+    }
+  },
+  "entity": {
+    "calendar": {
+      "calendar": {
+        "name": "Kalender"
       }
     }
   }

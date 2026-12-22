@@ -1,15 +1,13 @@
 {
   "domain": "min_renovasjon",
   "name": "Min Renovasjon",
+  "codeowners": ["@eyesoft"],
   "config_flow": true,
   "documentation": "https://github.com/eyesoft/home_assistant_min_renovasjon",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/eyesoft/home_assistant_min_renovasjon/issues",
-  "codeowners": ["@eyesoft"],
-  "dependencies": [],
+  "loggers": ["custom_components.min_renovasjon"],
   "requirements": [],
-  "ssdp": [],
-  "zeroconf": [],
-  "homekit": {},
-  "version": "2.6.1",
-  "iot_class": "cloud_polling"
+  "version": "3.0.0"
 }
